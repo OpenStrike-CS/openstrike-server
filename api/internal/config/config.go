@@ -21,6 +21,7 @@ const (
 	DefaultWebPort     = "8443"
 	DefaultBind        = "127.0.0.1"
 	DefaultPlayDir     = "/app/play"
+	DefaultStatsDB     = "/data/stats.db"
 	DefaultServers     = "127.0.0.1:27815"
 	// DefaultPublicHost is the host a native client dials in local mode.
 	DefaultPublicHost = "localhost"
@@ -52,6 +53,10 @@ type Config struct {
 	// openstrike-web is organised around it. Empty disables the route,
 	// which is what a deployment serving a bundled build wants.
 	SrcDir string
+	// StatsDBPath is the SQLite file backing the ranking store. On a
+	// read-only container it must point at a writable mounted volume
+	// (/data/stats.db). Empty disables persistence: ranking serves empty.
+	StatsDBPath string
 	// Servers is the list of servers probed over A2S_INFO.
 	Servers []ServerSpec
 	// PublicHost is the host the landing tells native clients to dial.
@@ -98,6 +103,7 @@ func LoadFrom(lookup func(string) string) (Config, error) {
 		StaticDir:      get("STATIC_DIR", DefaultStaticDir),
 		PlayDir:        get("PLAY_DIR", DefaultPlayDir),
 		SrcDir:         raw("SRC_DIR"),
+		StatsDBPath:    get("STATS_DB", DefaultStatsDB),
 		Theme:          raw("THEME"),
 		Bind:           get("BIND", DefaultBind),
 		WebPort:        get("WEB_PORT", DefaultWebPort),

@@ -34,6 +34,11 @@ services:
     image: openstrike-web:local
     env_file:
       - ../openstrike.env
+    environment:
+      # Ranking DB on a writable named volume; the container stays read-only.
+      - OPENSTRIKE_STATS_DB=/data/stats.db
+    volumes:
+      - stats_data:/data
     extra_hosts:
       # OPENSTRIKE_SERVERS may point at host-published game ports (one per
       # league). host-gateway routes container -> guest host stack.
@@ -72,3 +77,6 @@ services:
 volumes:
   caddy_data:
   caddy_config:
+  # Ranking store (SQLite). The only writable path on the read-only web
+  # container; holds aggregate scores keyed on openstrike_id, nothing else.
+  stats_data:

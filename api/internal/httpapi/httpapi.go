@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -17,6 +19,7 @@ import (
 	"openstrike/server-api/internal/a2s"
 	"openstrike/server-api/internal/config"
 	"openstrike/server-api/internal/metrics"
+	"openstrike/server-api/internal/store"
 	"openstrike/server-api/internal/wsrelay"
 )
 
@@ -33,6 +36,9 @@ type Server struct {
 	// WS sessions); metrics holds cookieless active/visit counters.
 	relay   *wsrelay.Relay
 	metrics *metrics.Store
+	// stats is the ranking store, or nil when persistence is disabled or
+	// the DB could not be opened; the ranking endpoints degrade to empty.
+	stats *store.Store
 
 	// The themed entry pages, rewritten once and kept. A nil entry
 	// means "this path has no page", cached so a 404 does not hit the
@@ -52,12 +58,22 @@ func New(cfg config.Config) http.Handler {
 		relay:   wsrelay.New(cfg.Servers),
 		metrics: metrics.New(),
 	}
+	if cfg.StatsDBPath != "" {
+		if st, err := store.Open(cfg.StatsDBPath, func() int64 { return time.Now().Unix() }); err != nil {
+			log.Printf("ranking store disabled: %v", err)
+		} else {
+			s.stats = st
+		}
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/config", s.handleConfig)
 	mux.HandleFunc("GET /api/servers", s.handleServers)
 	mux.HandleFunc("POST /api/beacon", s.handleBeacon)
 	mux.HandleFunc("GET /api/metrics", s.handleMetrics)
 	mux.HandleFunc("GET /health", s.handleHealth)
+	mux.HandleFunc("GET /ranking.json", s.handleRanking)
+	// Loopback/private-only: the edge worker never proxies /internal/*.
+	mux.HandleFunc("POST /internal/stats", s.handleIngestStats)
 	// Browser game client: one binary frame per UDP datagram, allowlisted by
 	// league name (see internal/wsrelay).
 	mux.Handle("GET /ws/game/{id}", s.relay.Handler())
@@ -183,6 +199,70 @@ func (s *Server) handleBeacon(w http.ResponseWriter, r *http.Request) {
 // sessions), active on site, and visits today/total. No identifiers.
 func (s *Server) handleMetrics(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, s.metrics.Snapshot(s.relay.Peers()))
+}
+
+// rankingRows caps each leaderboard list, matching the web's RANKING_ROWS.
+const rankingRows = 15
+
+// emptyRanking is what /ranking.json returns before any match, or when the
+// store is unavailable: valid shape, empty lists.
+func emptyRanking() store.Ranking {
+	return store.Ranking{Demo: false, MatchesPlayed: nil, Formula: store.Formula,
+		Global: []store.Row{}, PerSite: map[string][]store.Row{}}
+}
+
+// handleRanking serves the leaderboard the web consumes. With no store it
+// serves the empty document so the page renders rather than erroring.
+func (s *Server) handleRanking(w http.ResponseWriter, _ *http.Request) {
+	if s.stats == nil {
+		writeJSON(w, http.StatusOK, emptyRanking())
+		return
+	}
+	r, err := s.stats.Ranking(rankingRows)
+	if err != nil {
+		writeJSON(w, http.StatusOK, emptyRanking())
+		return
+	}
+	writeJSON(w, http.StatusOK, r)
+}
+
+// handleIngestStats folds one per-map record into the store. It is reachable
+// only from loopback or the private compose network; a public source is
+// refused. The edge worker does not proxy /internal/*, so this is defence in
+// depth, not the only guard.
+func (s *Server) handleIngestStats(w http.ResponseWriter, r *http.Request) {
+	if !localRemote(r.RemoteAddr) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if s.stats == nil {
+		http.Error(w, "ranking store unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	var rec store.Record
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&rec); err != nil {
+		http.Error(w, "bad record", http.StatusBadRequest)
+		return
+	}
+	if err := s.stats.Ingest(rec); err != nil {
+		http.Error(w, "ingest failed", http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// localRemote reports whether addr is loopback or an RFC1918/ULA private
+// address (the compose network), i.e. not a public client.
+func localRemote(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		host = addr
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	return ip.IsLoopback() || ip.IsPrivate()
 }
 
 // playHandler serves the browser client tree. It is a separate root because

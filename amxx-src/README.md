@@ -91,3 +91,37 @@ compile this source at image build time (copy `cs_server/amxx-src/` into the
 AMXX image and run the command above) or commit the built `.amxx` and copy it
 to `addons/amxmodx/plugins/` with the `plugins.ini` line. The plugin path above
 is the contract: `openstrike_identity.amxx`.
+
+## openstrike_stats.amxx (ranking capture)
+
+Compile and install like the others:
+
+```sh
+cd <gamedir>/addons/amxmodx/scripting
+./amxxpc openstrike_stats.sma -i../include -o../plugins/openstrike_stats.amxx
+```
+
+Then register it in `configs/plugins.ini`:
+
+```ini
+openstrike_stats.amxx
+```
+
+Unlike the identity/ban plugins, this one needs the **`sockets`** AMXX module
+(for the HTTP POST to the API). Confirm it is loaded in
+`configs/modules.ini`. If the pinned AMXX build does not ship `sockets`, switch
+the plugin's delivery to the file channel described in
+`docs/specs/add-ranking-persistence.md` (append a JSON line to a volume the API
+reads) rather than faking HTTP.
+
+Two cvars tune it (set in the server config):
+
+```
+openstrike_stats_api   "web:8080"   // API host:port on the compose network
+openstrike_stats_site  "MLA"        // this server's site code
+```
+
+Amnesia contract: the plugin keeps only aggregate counts in memory and emits
+only `{openstrike_id, site, nick, kills, assists, deaths, match}`. No IP, no
+per-event history. A client with no token is not tracked. Assists ship as 0
+until the pinned ReGameDLL exposes a reliable assist signal.

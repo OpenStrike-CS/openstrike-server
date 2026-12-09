@@ -340,3 +340,68 @@ func TestBeaconAndMetrics(t *testing.T) {
 		t.Fatalf("playing = %d, want 0", snap.Playing)
 	}
 }
+
+func TestRankingIngestAndServe(t *testing.T) {
+	cfg := testConfig(t)
+	cfg.StatsDBPath = filepath.Join(t.TempDir(), "rank.db")
+	h := New(cfg)
+
+	body := `{"openstrike_id":"a","site":"MLA","nick":"lobo","kills":3,"deaths":1,"match":1}`
+
+	// A public source is refused.
+	bad := httptest.NewRequest(http.MethodPost, "/internal/stats", strings.NewReader(body))
+	bad.RemoteAddr = "8.8.8.8:1111"
+	recBad := httptest.NewRecorder()
+	h.ServeHTTP(recBad, bad)
+	if recBad.Code != http.StatusForbidden {
+		t.Fatalf("public ingest: code %d, want 403", recBad.Code)
+	}
+
+	// Loopback is accepted and upserts.
+	ok := httptest.NewRequest(http.MethodPost, "/internal/stats", strings.NewReader(body))
+	ok.RemoteAddr = "127.0.0.1:2222"
+	recOK := httptest.NewRecorder()
+	h.ServeHTTP(recOK, ok)
+	if recOK.Code != http.StatusNoContent {
+		t.Fatalf("loopback ingest: code %d, want 204", recOK.Code)
+	}
+
+	rec := doRequest(t, h, http.MethodGet, "/ranking.json")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("ranking: code %d, want 200", rec.Code)
+	}
+	var rk struct {
+		Formula string `json:"formula"`
+		Global  []struct {
+			Rank            int    `json:"rank"`
+			Name            string `json:"name"`
+			Points          int    `json:"points"`
+			Kills, Deaths   int
+			Matches         int `json:"matches"`
+		} `json:"global"`
+		PerSite map[string][]struct {
+			Name   string `json:"name"`
+			Points int    `json:"points"`
+		} `json:"per_site"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &rk); err != nil {
+		t.Fatalf("ranking body: %v", err)
+	}
+	if len(rk.Global) != 1 || rk.Global[0].Points != 5 || rk.Global[0].Name != "lobo" || rk.Global[0].Rank != 1 {
+		t.Fatalf("global = %+v, want 1 row lobo points5 rank1", rk.Global)
+	}
+	if len(rk.PerSite["MLA"]) != 1 || rk.PerSite["MLA"][0].Points != 5 {
+		t.Fatalf("per_site MLA = %+v, want points5", rk.PerSite["MLA"])
+	}
+}
+
+func TestRankingEmptyWhenNoStore(t *testing.T) {
+	// testConfig leaves StatsDBPath empty -> store disabled -> empty doc.
+	rec := doRequest(t, New(testConfig(t)), http.MethodGet, "/ranking.json")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("code %d, want 200", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), `"global":[]`) {
+		t.Fatalf("want empty global, got %s", rec.Body.String())
+	}
+}
