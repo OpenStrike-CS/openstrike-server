@@ -202,7 +202,7 @@ func (s *Server) handleMetrics(w http.ResponseWriter, _ *http.Request) {
 }
 
 // rankingRows caps each leaderboard list, matching the web's RANKING_ROWS.
-const rankingRows = 15
+const rankingRows = 10
 
 // emptyRanking is what /ranking.json returns before any match, or when the
 // store is unavailable: valid shape, empty lists.
