@@ -7,7 +7,7 @@
 #
 # ssh key ids: doctl compute ssh-key list --format ID,Name
 
-region      = "scl1"
+region      = "nyc3"
 size        = "s-1vcpu-1gb"
 droplet_name = "cs16-game"
 game_port   = 27015

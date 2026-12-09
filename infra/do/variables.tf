@@ -11,9 +11,9 @@ variable "do_token" {
 }
 
 variable "region" {
-  description = "DigitalOcean region slug. scl1 (Santiago) matches the LATAM audience."
+  description = "DigitalOcean region slug. nyc3 (New York) is the default; DO has no Santiago region."
   type        = string
-  default     = "scl1"
+  default     = "nyc3"
 
   validation {
     condition     = can(regex("^[a-z]{3}[0-9]$", var.region))
