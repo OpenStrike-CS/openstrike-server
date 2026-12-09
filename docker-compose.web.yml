@@ -1,0 +1,74 @@
+# Public web overlay for the OpenStrike stack (M7 slice).
+#
+# It is a profile overlay on cs_server/stack/docker-compose.yml: the same
+# file serves local and droplet, only env changes (see openstrike.env.example).
+# It publishes TCP web ports only; the game's UDP stays with the core stack.
+#
+# Local:
+#   cp openstrike.env.example openstrike.env
+#   docker compose -p openstrike-local \
+#     -f cs_server/stack/docker-compose.yml \
+#     -f cs_server/docker-compose.web.yml --profile web up -d --build
+#   curl -sk https://localhost:8443/
+#
+# Droplet (domain mode), with openstrike.env already carrying the domain:
+#   export OPENSTRIKE_BIND=0.0.0.0 OPENSTRIKE_WEB_PORT=443 OPENSTRIKE_HTTP_PORT=80
+#   docker compose -f cs_server/stack/docker-compose.yml \
+#     -f cs_server/docker-compose.web.yml --profile web up -d
+#
+# Compose interpolates ${OPENSTRIKE_*} from the shell or a .env file, not from
+# env_file. The defaults below are local mode; droplet exports override them.
+
+services:
+  web:
+    profiles: ["web"]
+    build:
+      # The API image (Go binary) builds from api/. Static content (landing,
+      # themes, module graph, play payload) is NOT served here in architecture
+      # B: the Cloudflare worker serves it from the edge and proxies /api and
+      # /ws to this container. So no static mounts and no web/proxy Dockerfile
+      # (that was the monorepo layout). Context is api/ relative to the stack
+      # compose dir (the compose project directory).
+      context: ../api
+      dockerfile: Dockerfile
+    image: openstrike-web:local
+    env_file:
+      - ../openstrike.env
+    extra_hosts:
+      # OPENSTRIKE_SERVERS may point at host-published game ports (one per
+      # league). host-gateway routes container -> guest host stack.
+      - "host.docker.internal:host-gateway"
+    expose:
+      - "8080"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+
+  caddy:
+    profiles: ["web"]
+    image: caddy:2-alpine
+    depends_on:
+      - web
+    env_file:
+      - ../openstrike.env
+    volumes:
+      - ../web/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    ports:
+      # 443 is the only listener. Locally it is a loopback-published 8443
+      # with Caddy's internal CA; in domain mode export OPENSTRIKE_BIND=0.0.0.0
+      # and OPENSTRIKE_WEB_PORT=443.
+      - "${OPENSTRIKE_BIND:-127.0.0.1}:${OPENSTRIKE_WEB_PORT:-8443}:443"
+      # Caddy only binds :80 in domain mode (HTTP->HTTPS redirect + ACME
+      # HTTP-01). The mapping is harmless locally; set
+      # OPENSTRIKE_HTTP_PORT=80 on the droplet.
+      - "${OPENSTRIKE_BIND:-127.0.0.1}:${OPENSTRIKE_HTTP_PORT:-9080}:80"
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:

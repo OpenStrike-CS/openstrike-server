@@ -1,0 +1,3 @@
+# Placeholder so the rehlds Dockerfile's `local-hlds` stage (COPY hlds/ /)
+# builds on a fresh clone in the default steamcmd mode, where this tree is
+# unused. For HLDS_SOURCE=local, populate this dir from a licensed HLDS tree.

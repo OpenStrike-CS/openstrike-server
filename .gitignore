@@ -1,0 +1,34 @@
+# Game trees and game content. The server needs them at runtime and
+# they are fetched, never committed. They are Valve's.
+stack/hlds/*
+!stack/hlds/.keep
+xashds/
+*.bsp
+*.wad
+*.mdl
+*.spr
+*.pak
+*.zip
+*.tar.zst
+
+# Vendored Steam libraries. Pulled by the image build.
+*.so
+*.dll
+
+# Terraform. The provider cache is 24 MB of downloaded binary, and
+# state holds live resource ids and sometimes more than that.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+
+# Anything that could hold a secret. There is no secret in this repo
+# and there is not going to be one.
+.env
+.env.*
+!*.env.example
+
+.claude/
+.opencode/
+.DS_Store
+.run/

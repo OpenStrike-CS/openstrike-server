@@ -1,0 +1,39 @@
+# OpenStrike, end to end, locally.
+#
+#   docker compose -f stack/docker-compose.e2e.yml up --build
+#
+# Why the API runs in a container rather than on the host: the A2S
+# probe speaks UDP to the game server, and on macOS the Docker VM does
+# not forward UDP to the host. From the host the probe reports every
+# server down while the server is perfectly healthy, which is a
+# confusing hour to spend. Inside the network it just works, and it is
+# also how production runs.
+services:
+  api:
+    build:
+      context: ../api
+      dockerfile: Dockerfile
+    image: openstrike-api:local
+    container_name: openstrike-api
+    environment:
+      OPENSTRIKE_PRODUCT_NAME: "${OPENSTRIKE_PRODUCT_NAME:-OpenStrike CS}"
+      OPENSTRIKE_THEME: "${OPENSTRIKE_THEME:-default}"
+      # The probe address is internal. PUBLIC_HOST is what a visitor is
+      # told to connect to, and it is never the compose name.
+      OPENSTRIKE_SERVERS: "${OPENSTRIKE_SERVERS:-OpenStrike-1=openstrike-cs16:27015}"
+      OPENSTRIKE_PUBLIC_HOST: "${OPENSTRIKE_PUBLIC_HOST:-localhost}"
+      OPENSTRIKE_PUBLIC_PORT: "${OPENSTRIKE_PUBLIC_PORT:-27815}"
+    volumes:
+      # Read-only: the site is served, never written to. A container
+      # that can edit the repo it serves is a container that will.
+      - ${OPENSTRIKE_WEB:-../../openstrike-web}/public:/app/public:ro
+      - ${OPENSTRIKE_WEB:-../../openstrike-web}/src:/app/src:ro
+      - ${OPENSTRIKE_PLAY:-../.run/play}:/app/play:ro
+    ports:
+      - "127.0.0.1:${OPENSTRIKE_PORT:-8090}:8080"
+    restart: unless-stopped
+
+networks:
+  default:
+    name: ${OPENSTRIKE_NETWORK:-openstrike-x64_default}
+    external: true

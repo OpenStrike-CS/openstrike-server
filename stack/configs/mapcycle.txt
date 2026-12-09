@@ -1,0 +1,44 @@
+// Classic cycle, the default for CS16_MAPCYCLE=classic.
+//
+// Curated from scripts/maps.manifest [retail]: every map here ships with the
+// Steam HLDS cstrike content, and every one has a YaPB graph in
+// yapb/graph (26/26 retail per docs/learnings/007-map-pool.md), so bots can
+// navigate on all of them.
+//
+// Comment lines use // and are ignored by the engine's mapcycle parser.
+// Maps from the [community] section are deliberately absent: they are not
+// part of the Steam HLDS package, so the stack would need a fastdl for
+// them, and asset fetching from a third party is a runtime dependency this
+// stack refuses.
+
+// bomb / defuse
+de_dust2
+de_inferno
+de_aztec
+de_nuke
+de_train
+de_cbble
+de_prodigy
+de_chateau
+de_piranesi
+de_torn
+de_survivor
+de_storm
+de_dust
+de_vegas
+
+// hostage
+cs_office
+cs_italy
+cs_militia
+cs_assault
+cs_747
+cs_estate
+cs_havana
+cs_backalley
+cs_siege
+cs_thunder
+
+// assassination
+as_oilrig
+as_tundra

@@ -1,0 +1,178 @@
+# OpenStrike local game-server stack (M1).
+#
+# One parameterized service definition. The fleet (M4) and the public
+# deploy (M7) compose on top by overriding env; nothing in this file
+# hardcodes a brand, a port, or a map.
+#
+# Privacy contract (docs/PLAN.md, add-openstrike-privacy):
+#   - every writable game path is tmpfs, so it dies with the container
+#   - logging driver is "none": docker does not keep stdout either
+#   - rootfs is read-only, no host bind for state
+#   - rcon stays unset unless the operator sets CS16_RCON_PASSWORD
+# The writer audit lives in cs_server/privacy/us/audit.md and is re-run by
+# cs_server/privacy/us/audit.sh.
+#
+# Verify without booting anything:
+#   docker compose -f cs_server/stack/docker-compose.yml config
+#
+# Boot locally (localhost only by default):
+#   docker compose -f cs_server/stack/docker-compose.yml up -d --build
+#   docker compose -f cs_server/stack/docker-compose.yml down
+#
+# The alternative engine is profile-gated so a plain `up` never starts it:
+#   CS16_PORT=27016 docker compose -f cs_server/stack/docker-compose.yml \
+#     --profile xashds up -d xashds
+
+name: openstrike-stack
+
+services:
+  rehlds:
+    # Every binary in this image is i386 (HLDS ABI, protocol 48).
+    platform: linux/386
+    build:
+      context: .
+      dockerfile: rehlds/Dockerfile
+      args:
+        BASE_IMAGE: ${CS16_BASE_IMAGE:-debian:bookworm-slim}
+        HLDS_SOURCE: ${CS16_HLDS_SOURCE:-steamcmd}
+      labels:
+        org.openstrike.component: game-server
+    image: ${CS16_IMAGE:-openstrike-cs16:local}
+    container_name: ${CS16_CONTAINER:-openstrike-cs16}
+    restart: unless-stopped
+
+    # Localhost only. Public exposure is M7's job, with its own hardening.
+    volumes:
+      # Map rotation, externalized: edit the cycle without rebuilding the
+      # image. The pool must match the maps the base install actually ships
+      # (steamcmd's retail set excludes de_vegas/cs_thunder/as_tundra).
+      - ./configs/mapcycle.txt:/opt/hlds/cstrike/mapcycle.txt:ro
+    ports:
+      - "${CS16_BIND_IP:-127.0.0.1}:${CS16_PORT:-27015}:27015/udp"
+
+    environment:
+      # Identity: every string is external config, zero brand baked in.
+      CS16_HOSTNAME: ${CS16_HOSTNAME:-Counter-Strike 1.6 Server}
+      CS16_MOTD: ${CS16_MOTD:-Welcome.}
+      CS16_STARTMAP: ${CS16_STARTMAP:-de_dust2}
+      CS16_MAPCYCLE: ${CS16_MAPCYCLE:-classic}
+      CS16_MAXPLAYERS: ${CS16_MAXPLAYERS:-16}
+      CS16_BOT_QUOTA: ${CS16_BOT_QUOTA:-0}
+      CS16_BOT_PREFIX: ${CS16_BOT_PREFIX-[BOT] }
+      CS16_LAN: ${CS16_LAN:-0}
+      CS16_ENGINE_ARGS: ${CS16_ENGINE_ARGS:-}
+      # Placeholder only. Empty means no fastdl; a URL is served by M5/M7.
+      CS16_DOWNLOADURL: ${CS16_DOWNLOADURL:-}
+      # Empty means rcon is disabled (no password set anywhere).
+      CS16_RCON_PASSWORD: ${CS16_RCON_PASSWORD:-}
+
+    # No writable byte lands in the image layer or on the host.
+    read_only: true
+    tmpfs:
+      # Engine log writer (cstrike/logs), chat/file logs, and anything the
+      # engine decides to drop next to the game dir.
+      - /opt/hlds/cstrike/logs:rw,noexec,nosuid,nodev,size=8m,mode=1777
+      # Generated boot cfg plus host_writeconfig targets.
+      - /opt/hlds/cstrike/cfg:rw,noexec,nosuid,nodev,size=2m,mode=1777
+      # record/demo output. Demos are off by default; the path exists so a
+      # stray `record` cannot reach the image layer.
+      - /opt/hlds/cstrike/demos:rw,noexec,nosuid,nodev,size=8m,mode=1777
+      # HLTV / proxy scratch.
+      # AMXX logs and its data dir (installed by the AMXX change; the
+      # mounts are here so that change cannot reintroduce a writer).
+      # addons/amxmodx/configs is deliberately NOT mounted: config is
+      # read-only, only volatile state gets a tmpfs (Valve case 3).
+      - /opt/hlds/cstrike/addons/amxmodx/logs:rw,noexec,nosuid,nodev,size=8m,mode=1777
+      - /opt/hlds/cstrike/addons/amxmodx/data:rw,noexec,nosuid,nodev,size=8m,mode=1777
+      # YaPB writes graph analysis next to the baked graphs only when
+      # yb_graph_analyze_auto_start is on. The dir is a mount so the image
+      # stays clean either way.
+      # 188 MB graph pack: a 16 MB tmpfs truncated the copy to 0-byte files
+      # and YaPB could not path, so no bot ever joined. Size covers it.
+      - /opt/hlds/cstrike/addons/yapb/data:rw,noexec,nosuid,nodev,size=256m,mode=1777
+      # Generated yapb.cfg (quota/fill/autovacate) so env wins over the
+      # plugin defaults; the file dies with the container.
+      - /opt/hlds/cstrike/addons/yapb/conf:rw,noexec,nosuid,nodev,size=1m,mode=1777
+      # Valve fallback dir logs.
+      - /opt/hlds/valve/logs:rw,noexec,nosuid,nodev,size=2m,mode=1777
+      # Steam/HLDS scratch.
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777
+
+    # Docker keeps no application output for this container. To debug a boot
+    # failure, run with CS16_LOG_DRIVER=json-file and read
+    # `docker compose logs rehlds`; that is a documented, temporary
+    # deviation from the privacy baseline, not a default.
+    logging:
+      driver: "${CS16_LOG_DRIVER:-none}"
+
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 512
+    stop_grace_period: 20s
+
+    healthcheck:
+      # A2S_INFO through the loopback inside the container's netns.
+      test: ["CMD", "python3", "/opt/cs16/healthcheck.py"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # Alternative engine, same family as our client. Optional and untested in
+  # this pass: see README.md "xashds". Same port space, same privacy shape.
+  xashds:
+    profiles: ["xashds"]
+    platform: linux/386
+    build:
+      context: .
+      dockerfile: xashds/Dockerfile
+      args:
+        BASE_IMAGE: ${CS16_BASE_IMAGE:-debian:bookworm-slim}
+        HLDS_SOURCE: ${CS16_HLDS_SOURCE:-steamcmd}
+      labels:
+        org.openstrike.component: game-server
+    image: ${CS16_XASH_IMAGE:-openstrike-xashds:local}
+    container_name: ${CS16_XASH_CONTAINER:-openstrike-xashds}
+    restart: unless-stopped
+
+    ports:
+      - "${CS16_BIND_IP:-127.0.0.1}:${CS16_PORT:-27015}:27015/udp"
+
+    environment:
+      CS16_HLDIR: /opt/xash
+      CS16_ENGINE_BIN: ./xashded
+      # YaPB is loaded as the game-DLL wrapper on Xash (learning 007 s5).
+      CS16_ENGINE_ARGS: -dll addons/yapb/bin/yapb.so
+      CS16_HOSTNAME: ${CS16_HOSTNAME:-Counter-Strike 1.6 Server}
+      CS16_MOTD: ${CS16_MOTD:-Welcome.}
+      CS16_STARTMAP: ${CS16_STARTMAP:-de_dust2}
+      CS16_MAPCYCLE: ${CS16_MAPCYCLE:-classic}
+      CS16_MAXPLAYERS: ${CS16_MAXPLAYERS:-16}
+      CS16_BOT_QUOTA: ${CS16_BOT_QUOTA:-0}
+      CS16_BOT_PREFIX: ${CS16_BOT_PREFIX-[BOT] }
+      CS16_LAN: ${CS16_LAN:-0}
+      CS16_DOWNLOADURL: ${CS16_DOWNLOADURL:-}
+      CS16_RCON_PASSWORD: ${CS16_RCON_PASSWORD:-}
+
+    read_only: true
+    tmpfs:
+      - /opt/xash/cstrike/logs:rw,noexec,nosuid,nodev,size=8m,mode=1777
+      - /opt/xash/cstrike/cfg:rw,noexec,nosuid,nodev,size=2m,mode=1777
+      - /opt/xash/cstrike/demos:rw,noexec,nosuid,nodev,size=8m,mode=1777
+      - /opt/xash/cstrike/addons/amxmodx/logs:rw,noexec,nosuid,nodev,size=8m,mode=1777
+      - /opt/xash/cstrike/addons/amxmodx/data:rw,noexec,nosuid,nodev,size=8m,mode=1777
+      - /opt/xash/cstrike/addons/yapb/data:rw,noexec,nosuid,nodev,size=256m,mode=1777
+      - /opt/xash/cstrike/addons/yapb/conf:rw,noexec,nosuid,nodev,size=1m,mode=1777
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777
+
+    logging:
+      driver: "${CS16_LOG_DRIVER:-none}"
+
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 512
+    stop_grace_period: 20s

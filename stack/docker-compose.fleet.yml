@@ -1,0 +1,163 @@
+# Fleet overlay: the four league servers in the same compose project as the
+# web. The core docker-compose.yml defines `rehlds` (MLB, the primary slot);
+# this overlay adds MLA, MLC and MCO as sibling services so the web can probe
+# them by service name on the same network.
+#
+# Ports: the engine always binds 27015/udp in-container (CS16_PORT is not
+# passed into the container); the host port is only the publish mapping.
+# Locally every league publishes on 127.0.0.1 (27815..27818). On the droplet
+# the same overlay publishes 0.0.0.0:27015..27018 (fleet slice).
+#
+#   docker compose -p openstrike-x64 \
+#     -f cs_server/stack/docker-compose.yml \
+#     -f cs_server/stack/docker-compose.fleet.yml up -d --no-build
+#
+# openstrike.env then probes:
+#   OPENSTRIKE_SERVERS=MLB=rehlds:27015>27815,MLA=mla:27015>27816,...
+# The `>port` suffix is the public port for the landing's connect string.
+
+services:
+  rehlds:
+    # MLB: the primary slot is a league server like the rest (10v10, full).
+    # The core file keeps its env-driven defaults; these values pin the
+    # product shape so the compose is reproducible without shell exports.
+    environment:
+      CS16_HOSTNAME: "OpenStrike MLB"
+      CS16_MOTD: "OpenStrike MLB · Brasil"
+      CS16_MAXPLAYERS: 20
+      CS16_BOT_QUOTA: 20
+      CS16_LAN: 1
+      CS16_DOWNLOADURL: ""
+      CS16_RCON_PASSWORD: ""
+
+  mla:
+    # Same i386 image and hardening as rehlds; every binary 48-protocol.
+    platform: linux/386
+    image: ${CS16_IMAGE:-openstrike-cs16:local}
+    container_name: ${FLEET_CONTAINER_PREFIX:-openstrike-cs16}-mla
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:27816:27015/udp"
+    environment:
+      CS16_HOSTNAME: "OpenStrike MLA"
+      CS16_MOTD: "OpenStrike MLA · Argentina"
+      CS16_STARTMAP: ${MLA_STARTMAP:-de_inferno}
+      CS16_MAPCYCLE: ${MLA_MAPCYCLE:-classic}
+      CS16_MAXPLAYERS: 20
+      CS16_BOT_QUOTA: 20
+      CS16_LAN: 1
+      CS16_DOWNLOADURL: ""
+      CS16_RCON_PASSWORD: ""
+    read_only: true
+    tmpfs:
+      - /opt/hlds/cstrike/logs:rw,noexec,nosuid,nodev,size=8m,mode=1777
+      - /opt/hlds/cstrike/cfg:rw,noexec,nosuid,nodev,size=2m,mode=1777
+      - /opt/hlds/cstrike/demos:rw,noexec,nosuid,nodev,size=8m,mode=1777
+      - /opt/hlds/cstrike/addons/amxmodx/logs:rw,noexec,nosuid,nodev,size=8m,mode=1777
+      - /opt/hlds/cstrike/addons/amxmodx/data:rw,noexec,nosuid,nodev,size=8m,mode=1777
+      # 188 MB graph pack: a 16 MB tmpfs truncated the copy to 0-byte files
+      # and YaPB could not path, so no bot ever joined. Size covers it.
+      - /opt/hlds/cstrike/addons/yapb/data:rw,noexec,nosuid,nodev,size=256m,mode=1777
+      - /opt/hlds/cstrike/addons/yapb/conf:rw,noexec,nosuid,nodev,size=1m,mode=1777
+      - /opt/hlds/valve/logs:rw,noexec,nosuid,nodev,size=2m,mode=1777
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777
+    logging:
+      driver: "${CS16_LOG_DRIVER:-none}"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      # A2S_INFO through the loopback inside the container's netns.
+      test: ["CMD", "python3", "/opt/cs16/healthcheck.py"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+
+  mlc:
+    platform: linux/386
+    image: ${CS16_IMAGE:-openstrike-cs16:local}
+    container_name: ${FLEET_CONTAINER_PREFIX:-openstrike-cs16}-mlc
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:27817:27015/udp"
+    environment:
+      CS16_HOSTNAME: "OpenStrike MLC"
+      CS16_MOTD: "OpenStrike MLC · Chile"
+      CS16_STARTMAP: ${MLC_STARTMAP:-de_nuke}
+      CS16_MAPCYCLE: ${MLC_MAPCYCLE:-classic}
+      CS16_MAXPLAYERS: 20
+      CS16_BOT_QUOTA: 20
+      CS16_LAN: 1
+      CS16_DOWNLOADURL: ""
+      CS16_RCON_PASSWORD: ""
+    read_only: true
+    tmpfs:
+      - /opt/hlds/cstrike/logs:rw,noexec,nosuid,nodev,size=8m,mode=1777
+      - /opt/hlds/cstrike/cfg:rw,noexec,nosuid,nodev,size=2m,mode=1777
+      - /opt/hlds/cstrike/demos:rw,noexec,nosuid,nodev,size=8m,mode=1777
+      - /opt/hlds/cstrike/addons/amxmodx/logs:rw,noexec,nosuid,nodev,size=8m,mode=1777
+      - /opt/hlds/cstrike/addons/amxmodx/data:rw,noexec,nosuid,nodev,size=8m,mode=1777
+      - /opt/hlds/cstrike/addons/yapb/data:rw,noexec,nosuid,nodev,size=256m,mode=1777
+      - /opt/hlds/cstrike/addons/yapb/conf:rw,noexec,nosuid,nodev,size=1m,mode=1777
+      - /opt/hlds/valve/logs:rw,noexec,nosuid,nodev,size=2m,mode=1777
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777
+    logging:
+      driver: "${CS16_LOG_DRIVER:-none}"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      # A2S_INFO through the loopback inside the container's netns.
+      test: ["CMD", "python3", "/opt/cs16/healthcheck.py"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+
+  mco:
+    platform: linux/386
+    image: ${CS16_IMAGE:-openstrike-cs16:local}
+    container_name: ${FLEET_CONTAINER_PREFIX:-openstrike-cs16}-mco
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:27818:27015/udp"
+    environment:
+      CS16_HOSTNAME: "OpenStrike MCO"
+      CS16_MOTD: "OpenStrike MCO · Colombia"
+      CS16_STARTMAP: ${MCO_STARTMAP:-de_mirage}
+      CS16_MAPCYCLE: ${MCO_MAPCYCLE:-classic}
+      CS16_MAXPLAYERS: 20
+      CS16_BOT_QUOTA: 20
+      CS16_LAN: 1
+      CS16_DOWNLOADURL: ""
+      CS16_RCON_PASSWORD: ""
+    read_only: true
+    tmpfs:
+      - /opt/hlds/cstrike/logs:rw,noexec,nosuid,nodev,size=8m,mode=1777
+      - /opt/hlds/cstrike/cfg:rw,noexec,nosuid,nodev,size=2m,mode=1777
+      - /opt/hlds/cstrike/demos:rw,noexec,nosuid,nodev,size=8m,mode=1777
+      - /opt/hlds/cstrike/addons/amxmodx/logs:rw,noexec,nosuid,nodev,size=8m,mode=1777
+      - /opt/hlds/cstrike/addons/amxmodx/data:rw,noexec,nosuid,nodev,size=8m,mode=1777
+      - /opt/hlds/cstrike/addons/yapb/data:rw,noexec,nosuid,nodev,size=256m,mode=1777
+      - /opt/hlds/cstrike/addons/yapb/conf:rw,noexec,nosuid,nodev,size=1m,mode=1777
+      - /opt/hlds/valve/logs:rw,noexec,nosuid,nodev,size=2m,mode=1777
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777
+    logging:
+      driver: "${CS16_LOG_DRIVER:-none}"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      # A2S_INFO through the loopback inside the container's netns.
+      test: ["CMD", "python3", "/opt/cs16/healthcheck.py"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+

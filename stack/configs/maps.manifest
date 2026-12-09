@@ -1,0 +1,72 @@
+# Map pool manifest: the 45 maps OpenStrike ships with.
+#
+# `[retail]` are the maps that come with the Steam HLDS cstrike content.
+# `[community]` are community maps that do not. BOTH are in the content
+# pack this project publishes (maps-pack.tar.zst, see CONTENT.md in
+# openstrike-clients): nothing here has to be fetched from anyone
+# else's server at runtime, which was the point of building the pack.
+#
+# The section is provenance, not availability. A deployment can pick
+# any mix of the two with scripts/make-mapcycle.sh.
+# Read by scripts/make-mapcycle.sh and by the map fetcher. One name per
+# line, `#` starts a comment, blank lines are ignored.
+#
+# Every name here was probed and served, not guessed. Adding one is a
+# one-line edit; adding one that does not exist is a server that drops
+# everyone at the next level change, which is why make-mapcycle.sh and
+# the container entrypoint both refuse a cycle naming a map with no
+# .bsp.
+
+[retail]
+# CS 1.6 retail set. The design seeded 28 candidates; cs_station and
+# de_tundra 404 on the fastdl and are excluded (see learning 007).
+as_oilrig
+as_tundra
+cs_747
+cs_assault
+cs_backalley
+cs_estate
+cs_havana
+cs_italy
+cs_militia
+cs_office
+cs_siege
+cs_thunder
+de_aztec
+de_cbble
+de_chateau
+de_dust
+de_dust2
+de_inferno
+de_nuke
+de_piranesi
+de_prodigy
+de_storm
+de_survivor
+de_torn
+de_train
+de_vegas
+
+[community]
+# Current maps observed on the 30 community servers (one A2S_INFO each).
+# Retail maps seen live (de_dust2, de_inferno, de_survivor, de_aztec) are
+# already in [retail]; only maps outside the retail set are listed here.
+aim_map_2010
+awp_india2
+b_celticbhop
+bb_big_ranchada_ng
+cs_assault_4ever
+cs_familyguy
+deathrun_duality_final
+de_mirage
+de_tuscan
+fy_adrenaline
+gg_simpsons
+hb_lrs2_beta
+jb_snow_2020_v5
+rl_bombonera
+sj_legend
+surf_cybol
+ttt_2torres-ng
+ze_sanatorium2_a1
+zm_backrooms_v2

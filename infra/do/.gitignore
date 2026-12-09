@@ -1,0 +1,19 @@
+# Terraform state, plans and real tfvars are local secrets. Committed lock
+# file pins the provider build; the example tfvars is the template.
+#
+# NOTE: the repo-root .gitignore should also gain `*.tfvars` and `*.tfstate*`
+# so a stray `terraform` run from another directory cannot commit state.
+
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+!terraform.tfvars.example
+crash.log
+crash.*.log
+tmp/
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json

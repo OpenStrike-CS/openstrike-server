@@ -1,0 +1,18 @@
+// Mixed cycle for the fleet (CS16_MAPCYCLE=mix): maps the classic and
+// competitive cycles leave out, so the three servers never show the same
+// map at the same time.
+// Source: scripts/maps.manifest [retail], all in the Steam HLDS package.
+
+de_dust
+de_vegas
+de_survivor
+de_torn
+de_storm
+cs_747
+cs_estate
+cs_havana
+cs_backalley
+cs_siege
+cs_thunder
+as_oilrig
+as_tundra

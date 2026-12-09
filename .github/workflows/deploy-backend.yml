@@ -1,0 +1,43 @@
+# Ships the server to the DigitalOcean droplet on every push to main that
+# touches the backend. Terraform provisions the droplet once (infra/do);
+# this only updates the code and restarts the stack. The droplet's .env
+# (rcon, identity) is provisioned by Terraform and never shipped here.
+#
+# Required repo secrets:
+#   DROPLET_HOST     the droplet's reserved IP (terraform output ipv4)
+#   DEPLOY_SSH_KEY   the private key whose public half is on the droplet
+#                    (the openstrike key)
+name: deploy-backend
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "stack/**"
+      - "api/**"
+      - "amxx-src/**"
+      - "web/**"
+      - "docker-compose.web.yml"
+      - "scripts/deploy-droplet.sh"
+      - "infra/do/bundle.sh"
+  workflow_dispatch: {}
+
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Write the deploy key
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/deploy
+          chmod 600 ~/.ssh/deploy
+      - name: Deploy to the droplet
+        env:
+          DROPLET_HOST: ${{ secrets.DROPLET_HOST }}
+          DEPLOY_SSH_KEY_FILE: /home/runner/.ssh/deploy
+        run: ./scripts/deploy-droplet.sh

@@ -1,0 +1,98 @@
+#cloud-config
+# Driver config for cs_server/infra/do. It installs the runtime and applies
+# the W12 hardening checklist. It carries no game logic and no secrets.
+#
+# M5 SINGLE SOURCE OF TRUTH (adversarial review, finding M5):
+#   The hardening policy lives in cs_server/deploy/hardening.md (W12). This
+#   file must APPLY that checklist programmatically, never restate it with
+#   different wording. If the two diverge, hardening.md wins.
+#
+#   TODO(add-server-deploy): cs_server/deploy/hardening.md does not exist yet
+#   (another change owns it). When it lands, map each checklist item to one
+#   line below and add the missing ones:
+#     - rcon posture: disabled unless needed, 24+ char password in a
+#       droplet-local env file (handled by deploy.tf, not here)
+#     - A2S query flood: iptables hashlimit rules on the query packet types
+#     - log retention / rotation for engine logs
+#     - AMXX: none in v1
+#   Until then this file covers only: ufw default-deny, ssh from the operator
+#   CIDR, the game UDP port, unattended upgrades, docker + compose plugin,
+#   and (when web_domain is set) ports 80/443 for ACME and TLS.
+#
+# NOTE docker and ufw do not compose: published container ports are DNATed in
+# the DOCKER chain and bypass ufw's INPUT rules. The DO cloud firewall in
+# main.tf is the real control; ufw here is defense in depth for host services.
+
+package_update: true
+package_upgrade: false
+packages:
+  - ca-certificates
+  - curl
+  - docker.io
+  - docker-compose-v2
+  - ufw
+  - unattended-upgrades
+
+write_files:
+  - path: /etc/apt/apt.conf.d/20auto-upgrades
+    permissions: "0644"
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+      APT::Periodic::AutocleanInterval "7";
+
+  - path: /etc/apt/apt.conf.d/51cs16-unattended
+    permissions: "0644"
+    content: |
+      Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+      Unattended-Upgrade::Remove-Unused-Dependencies "false";
+      Unattended-Upgrade::Automatic-Reboot "false";
+
+  - path: /etc/docker/daemon.json
+    permissions: "0644"
+    content: |
+      {
+        "log-driver": "json-file",
+        "log-opts": { "max-size": "20m", "max-file": "3" },
+        "live-restore": true
+      }
+
+  - path: /opt/cs16/.keep
+    permissions: "0644"
+    content: |
+      # deploy.tf extracts the cs_server tree here.
+
+runcmd:
+  - systemctl enable --now docker
+  - systemctl enable --now unattended-upgrades
+
+  # Swap: the default droplet has 1 GiB of RAM; 1 GiB of swap keeps apt and
+  # docker builds from OOM-killing the game server during the first deploy.
+  - |
+    if [ ! -f /swapfile ]; then
+      fallocate -l 1G /swapfile
+      chmod 600 /swapfile
+      mkswap /swapfile
+      swapon /swapfile
+      grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+    fi
+
+  # Hardening: default deny inbound, ssh restricted to the operator CIDR
+  # (mirrors the cloud firewall), game UDP open to the world.
+  - ufw --force reset
+  - ufw default deny incoming
+  - ufw default allow outgoing
+  - ufw allow from ${operator_cidr} to any port 22 proto tcp comment 'ssh (operator)'
+  - ufw allow ${game_port}/udp comment 'cs16 game'
+  # Web/TLS, only when a public domain is configured. 80 is reserved for the
+  # ACME HTTP-01 challenge; 443 serves the landing.
+  - |
+    if [ -n "${web_domain}" ]; then
+      ufw allow 80/tcp comment 'acme http-01'
+      ufw allow ${web_port}/tcp comment 'openstrike web tls'
+    fi
+  - ufw --force enable
+
+  - systemctl restart docker
+
+final_message: "cs16 droplet ready after $UPTIME seconds (cloud-init v$VERSION)"

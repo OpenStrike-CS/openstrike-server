@@ -1,0 +1,13 @@
+// Competitive cycle for the fleet (CS16_MAPCYCLE=competitive).
+// Bomb maps that a 5v5 can actually be played on, old-school order.
+// Source: scripts/maps.manifest [retail], all in the Steam HLDS package.
+
+de_dust2
+de_inferno
+de_nuke
+de_train
+de_cbble
+de_prodigy
+de_aztec
+de_chateau
+de_piranesi

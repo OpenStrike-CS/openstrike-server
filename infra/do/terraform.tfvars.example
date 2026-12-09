@@ -1,0 +1,56 @@
+# Copy to terraform.tfvars (gitignored) and fill in. Secrets do NOT belong
+# here: the DO token and the rcon password come from the environment.
+#
+#   export TF_VAR_do_token="$(doctl auth token show 2>/dev/null || cat ~/do.token)"
+#   export TF_VAR_rcon_password="$(openssl rand -hex 16)"   # >= 24 chars
+#   make plan
+#
+# ssh key ids: doctl compute ssh-key list --format ID,Name
+
+region      = "scl1"
+size        = "s-1vcpu-1gb"
+droplet_name = "cs16-game"
+game_port   = 27015
+
+# REQUIRED. Your current public IP; ssh is allowed from this source only.
+# Get it with: curl -s4 ifconfig.me
+operator_ip = "203.0.113.10"
+
+# REQUIRED. Numeric ids from `doctl compute ssh-key list`.
+ssh_key_ids = ["12345678"]
+
+# Local key the provisioners use. null means "use ssh-agent".
+ssh_private_key_path = "~/.ssh/id_ed25519"
+
+enable_frp   = false
+# frp_token  = "set via TF_VAR_frp_token when enable_frp = true"
+
+enable_dns       = false
+# domain         = "example.com"
+# dns_record_name = "cs"
+
+enable_backups    = false
+enable_monitoring = true
+enable_ipv6       = false
+
+# Public web + Let's Encrypt. Leave web_domain empty for a local-only stack
+# (no web containers, ports 80/443 closed). When set, the droplet runs the API
+# + Caddy and issues TLS for this name. Point it at the api subdomain below so
+# the Cloudflare worker (apex) can proxy /api and /ws to it.
+# web_domain   = "api.example.com"
+# web_le_email = "ops@example.com"    # ACME expiry notices
+# web_port     = 443                  # host TCP port for the TLS listener
+
+# Cloudflare DNS (web zone). Enable to have Terraform create the api A record
+# pointing at the reserved IP (DNS-only). The apex is served by the worker and
+# managed in the web repo's wrangler config, not here.
+#   Token: Cloudflare -> My Profile -> API Tokens -> Create Token.
+#   Permissions: Zone:DNS:Edit, scoped to the one zone. Pass it as
+#   TF_VAR_cloudflare_api_token (never in this file).
+# enable_cloudflare_dns = true
+# cloudflare_zone       = "example.com"   # the registered web zone
+# api_subdomain         = "api"           # -> api.example.com
+
+project_name = "cs16-hosting"
+tags         = ["cs16", "game", "self-hosted"]
+repo_ref     = "main"
