@@ -144,6 +144,14 @@ func (r *Relay) release(ip string) {
 	}
 }
 
+// Peers is the number of live relay sessions right now: browser clients
+// currently bridged to a game server. It is the "playing now" count.
+func (r *Relay) Peers() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.peers
+}
+
 func isUpgrade(req *http.Request) bool {
 	return headerHas(req.Header, "Connection", "upgrade") &&
 		headerHas(req.Header, "Upgrade", "websocket")

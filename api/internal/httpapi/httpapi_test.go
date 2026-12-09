@@ -287,3 +287,56 @@ func TestMethodNotAllowed(t *testing.T) {
 		}
 	}
 }
+
+func TestBeaconAndMetrics(t *testing.T) {
+	h := New(testConfig(t))
+
+	post := func(body, dnt string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/beacon", strings.NewReader(body))
+		if dnt != "" {
+			req.Header.Set("DNT", dnt)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// A page load and a heartbeat from the same tab.
+	if rec := post(`{"id":"tabA","nav":true}`, ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("beacon nav: code %d, want 204", rec.Code)
+	}
+	post(`{"id":"tabA","nav":false}`, "")
+	post(`{"id":"tabB","nav":true}`, "")
+
+	// A DNT beacon must not count.
+	if rec := post(`{"id":"tabC","nav":true}`, "1"); rec.Code != http.StatusNoContent {
+		t.Fatalf("beacon dnt: code %d, want 204", rec.Code)
+	}
+
+	rec := doRequest(t, h, http.MethodGet, "/api/metrics")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("metrics: code %d, want 200", rec.Code)
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Fatalf("metrics cache-control = %q, want no-store", cc)
+	}
+	var snap struct {
+		Playing     int `json:"playing"`
+		Active      int `json:"active"`
+		VisitsToday int `json:"visits_today"`
+		VisitsTotal int `json:"visits_total"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &snap); err != nil {
+		t.Fatalf("metrics body: %v", err)
+	}
+	// tabA + tabB active (tabC was DNT), 2 visits, 0 playing (no relay sessions).
+	if snap.Active != 2 {
+		t.Fatalf("active = %d, want 2", snap.Active)
+	}
+	if snap.VisitsTotal != 2 {
+		t.Fatalf("visits total = %d, want 2 (DNT not counted)", snap.VisitsTotal)
+	}
+	if snap.Playing != 0 {
+		t.Fatalf("playing = %d, want 0", snap.Playing)
+	}
+}

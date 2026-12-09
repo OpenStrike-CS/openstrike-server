@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 
 	"openstrike/server-api/internal/a2s"
 	"openstrike/server-api/internal/config"
+	"openstrike/server-api/internal/metrics"
 	"openstrike/server-api/internal/wsrelay"
 )
 
@@ -26,6 +28,11 @@ const ProbeTimeout = time.Second
 type Server struct {
 	cfg   config.Config
 	probe func(ctx context.Context, addr string) (a2s.Info, error)
+
+	// Live usage counters. relay owns the "playing now" count (active
+	// WS sessions); metrics holds cookieless active/visit counters.
+	relay   *wsrelay.Relay
+	metrics *metrics.Store
 
 	// The themed entry pages, rewritten once and kept. A nil entry
 	// means "this path has no page", cached so a 404 does not hit the
@@ -42,14 +49,18 @@ func New(cfg config.Config) http.Handler {
 		probe: func(ctx context.Context, addr string) (a2s.Info, error) {
 			return a2s.Query(ctx, addr, ProbeTimeout)
 		},
+		relay:   wsrelay.New(cfg.Servers),
+		metrics: metrics.New(),
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/config", s.handleConfig)
 	mux.HandleFunc("GET /api/servers", s.handleServers)
+	mux.HandleFunc("POST /api/beacon", s.handleBeacon)
+	mux.HandleFunc("GET /api/metrics", s.handleMetrics)
 	mux.HandleFunc("GET /health", s.handleHealth)
 	// Browser game client: one binary frame per UDP datagram, allowlisted by
 	// league name (see internal/wsrelay).
-	mux.Handle("GET /ws/game/{id}", wsrelay.New(cfg.Servers).Handler())
+	mux.Handle("GET /ws/game/{id}", s.relay.Handler())
 	mux.Handle("GET /play", s.playHandler())
 	mux.Handle("GET /play/", s.playHandler())
 	if cfg.SrcDir != "" {
@@ -140,6 +151,38 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte("ok"))
+}
+
+// beaconReq is the tiny, identifier-free body the page posts. id is a
+// random value the browser holds in memory only (never stored by it or us);
+// nav marks a page load. Both are optional.
+type beaconReq struct {
+	ID  string `json:"id"`
+	Nav bool   `json:"nav"`
+}
+
+// handleBeacon records one cookieless heartbeat. It honours Do-Not-Track,
+// reads at most a few hundred bytes, and never logs or stores an IP.
+func (s *Server) handleBeacon(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("DNT") == "1" {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	var b beaconReq
+	// Tolerate an empty or malformed body: a beacon is best-effort.
+	_ = json.NewDecoder(io.LimitReader(r.Body, 512)).Decode(&b)
+	id := b.ID
+	if len(id) > 64 {
+		id = id[:64]
+	}
+	s.metrics.Beacon(id, b.Nav)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleMetrics returns aggregate counts only: playing now (live relay
+// sessions), active on site, and visits today/total. No identifiers.
+func (s *Server) handleMetrics(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, s.metrics.Snapshot(s.relay.Peers()))
 }
 
 // playHandler serves the browser client tree. It is a separate root because
