@@ -15,7 +15,7 @@ domain and theme.
                                                                           │
                                  api.openstrikecs.com (DNS-only) ─────────┤
                                                                           ▼
-                                      DigitalOcean droplet (45.55.124.216)
+                                      DigitalOcean droplet (<droplet-ip>)
                                       ├─ caddy   :443   (TLS via Let's Encrypt)
                                       ├─ web     (Go API: /api, /ws relay, /play)
                                       ├─ rehlds-mla :27015 ┐
