@@ -35,6 +35,13 @@ new g_deaths[MAXPLAYERS + 1]
 new g_token[MAXPLAYERS + 1][TOKEN_LEN + 1]
 new g_nick[MAXPLAYERS + 1][32]
 
+// Whether a human was on the server at any point this map. "Matches played"
+// counts maps people played, so a map that only ever held bots must not add
+// to it: the bots rotate the mapcycle on their own, and counting those turns
+// the number into a clock. plugin_end runs once per map, so this resets with
+// the map.
+new bool:g_had_human = false
+
 new g_cvarApi      // host:port of the API, e.g. "web:8080"
 new g_cvarSite     // this server's site code, e.g. "MLA"
 
@@ -47,6 +54,7 @@ public plugin_init() {
 
 // Reset a player's tally when they connect, and cache their token + nick.
 public client_putinserver(id) {
+    if (!is_user_bot(id) && !is_user_hltv(id)) g_had_human = true
     g_kills[id] = 0
     g_deaths[id] = 0
     get_user_info(id, TOKEN_FIELD, g_token[id], charsmax(g_token[]))
@@ -81,18 +89,22 @@ public onDeath() {
 
 // Map end: one match marker, then everyone still on the server. The store
 // counts matches from these markers, not from the per-player rows (three
-// humans on one map are one match, not three). plugin_end also fires on a
-// clean shutdown, which still means the match that was being played ended.
+// humans on one map are one match, not three). The marker is gated on a human
+// having been present: a bot-only rotation is not a match anyone played.
+// plugin_end also fires on a clean shutdown, which still means the match that
+// was being played ended.
 public plugin_end() {
-    new site[16], api[64], mapname[32]
-    get_pcvar_string(g_cvarSite, site, charsmax(site))
-    get_pcvar_string(g_cvarApi, api, charsmax(api))
-    get_mapname(mapname, charsmax(mapname))
+    if (g_had_human) {
+        new site[16], api[64], mapname[32]
+        get_pcvar_string(g_cvarSite, site, charsmax(site))
+        get_pcvar_string(g_cvarApi, api, charsmax(api))
+        get_mapname(mapname, charsmax(mapname))
 
-    new body[128]
-    formatex(body, charsmax(body),
-        "{^"map_end^":true,^"site^":^"%s^",^"map^":^"%s^"}", site, mapname)
-    postJSON(api, "/internal/stats", body)
+        new body[128]
+        formatex(body, charsmax(body),
+            "{^"map_end^":true,^"site^":^"%s^",^"map^":^"%s^"}", site, mapname)
+        postJSON(api, "/internal/stats", body)
+    }
 
     for (new id = 1; id <= MAXPLAYERS; id++) {
         flushPlayer(id)
