@@ -91,7 +91,7 @@ public plugin_end() {
 
     new body[128]
     formatex(body, charsmax(body),
-        "{^"map_end^":1,^"site^":^"%s^",^"map^":^"%s^"}", site, mapname)
+        "{^"map_end^":true,^"site^":^"%s^",^"map^":^"%s^"}", site, mapname)
     postJSON(api, "/internal/stats", body)
 
     for (new id = 1; id <= MAXPLAYERS; id++) {
