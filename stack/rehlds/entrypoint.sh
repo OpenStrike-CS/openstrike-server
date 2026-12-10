@@ -33,6 +33,9 @@ YAPB_DATA="$CS16_HLDIR/cstrike/addons/yapb/data"
 # reaches it, so LAN mode adds no exposure. An operator can still set
 # CS16_LAN=0 explicitly.
 : "${CS16_LAN:=1}"
+# Site code the stats plugin stamps on records and on the map-end marker.
+# Defaults to the production room code; the fleet overrides it per league.
+: "${CS16_SITE_CODE:=OpenStrike-01}"
 : "${CS16_DOWNLOADURL:=}"
 : "${CS16_RCON_PASSWORD:=}"
 : "${CS16_PORT:=27015}"
@@ -233,6 +236,12 @@ ENV_CFG_REL="cfg/cs16_env.cfg"
     # Bots never download graphs at runtime: the image carries them and the
     # stack has no runtime dependency on a third-party endpoint.
     echo "yb_graph_url \"\""
+
+    # openstrike_stats: where to POST and which site this server is. The API
+    # host is a compose name on the private network; the API refuses public
+    # sources. Both are build-time cvar names, values from env only.
+    echo "openstrike_stats_api \"web:8080\""
+    echo "openstrike_stats_site \"$(clean "$CS16_SITE_CODE")\""
 } > "$ENV_CFG"
 
 # ---- generated boot config ------------------------------------------------

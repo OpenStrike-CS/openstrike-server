@@ -40,6 +40,13 @@
  */
 
 #include <amxmodx>
+#include <amxmisc>
+
+/* The stack pins AMXX 1.8.2. That include set has no MAX_PLAYERS and no
+ * isnum (both land in 1.8.3), and cmd_access needs amxmisc. Keep the source
+ * on the 1.8.2 pin rather than raising the runtime version: 32 is the HLDS
+ * slot count here, and the digit check below is what isnum does for '#N'. */
+#define MAX_PLAYERS 32
 
 #define PLUGIN_NAME    "OpenStrike ban"
 #define PLUGIN_VERSION "1.0.0"
@@ -376,12 +383,23 @@ stock os_ban_purge(const tok[], const ip[], fp)
 
 /* ---- player helpers ----------------------------------------------------- */
 
+/* true when the string is one or more decimal digits. amxmisc's isnum is not
+ * in the 1.8.2 include set; this is the same test for the '#' index forms. */
+stock os_is_all_digits(const s[])
+{
+    new len = strlen(s)
+    if (len == 0) return false
+    for (new i = 0; i < len; i++)
+        if (s[i] < '0' || s[i] > '9') return false
+    return true
+}
+
 /* #userid, exact nick, then unique partial nick. 0 = no match. */
 stock os_find_player(const arg[])
 {
     new name[NICK_BUF]
 
-    if (arg[0] == '#' && isnum(arg[1]))
+    if (arg[0] == '#' && os_is_all_digits(arg[1]))
     {
         new uid = str_to_num(arg[1])
         if (uid > 0)
@@ -523,7 +541,7 @@ public cmd_unban(id, level, cid)
     new arg[NICK_BUF], removed = 0
     read_argv(1, arg, charsmax(arg))
 
-    if (arg[0] == '#' && isnum(arg[1]))
+    if (arg[0] == '#' && os_is_all_digits(arg[1]))
     {
         new slot = os_ban_nth(str_to_num(arg[1]))
         if (slot < 0)

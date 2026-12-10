@@ -99,11 +99,88 @@ func TestRankingShapeDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Demo || r.MatchesPlayed != nil || r.Formula == "" {
+	// With a store the count is real: zero matches, not null.
+	if r.Demo || r.MatchesPlayed == nil || *r.MatchesPlayed != 0 || r.Formula == "" {
 		t.Fatalf("defaults wrong: %+v", r)
 	}
 	if r.Global == nil || r.PerSite == nil {
 		t.Fatal("global/per_site must be non-nil for JSON")
+	}
+}
+
+func TestMapEndCountsMatchesNotPlayers(t *testing.T) {
+	s := open(t)
+	// One finished map with two humans on it is one match, not two.
+	must(t, s.Ingest(Record{ID: "a", Site: "MLA", Nick: "lobo", Kills: 3, Deaths: 1, Match: 1}))
+	must(t, s.Ingest(Record{ID: "b", Site: "MLA", Nick: "zorro", Kills: 2, Deaths: 2, Match: 1}))
+	must(t, s.Ingest(Record{Site: "MLA", Map: "de_dust2", MapEnd: true}))
+	r, err := s.Ranking(15)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.MatchesPlayed == nil {
+		t.Fatal("matches_played is nil with a store")
+	}
+	if *r.MatchesPlayed != 1 {
+		t.Fatalf("matches_played = %d, want 1", *r.MatchesPlayed)
+	}
+
+	// A second map end counts; player records never move the counter.
+	must(t, s.Ingest(Record{Site: "MLA", Map: "de_inferno", MapEnd: true}))
+	must(t, s.Ingest(Record{ID: "a", Site: "MLA", Nick: "lobo", Kills: 1, Match: 1}))
+	r, err = s.Ranking(15)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *r.MatchesPlayed != 2 {
+		t.Fatalf("matches_played = %d, want 2", *r.MatchesPlayed)
+	}
+}
+
+func TestMapEndDoesNotUpsertPlayer(t *testing.T) {
+	s := open(t)
+	// The marker carries no player in production, but even a malformed one
+	// with an id must not create a ranking row.
+	must(t, s.Ingest(Record{ID: "ghost", Site: "MLA", Nick: "ghost", Map: "de_dust2", MapEnd: true}))
+	r, err := s.Ranking(15)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Global) != 0 || len(r.PerSite) != 0 {
+		t.Fatalf("map_end created player rows: global=%d sites=%d", len(r.Global), len(r.PerSite))
+	}
+	if r.MatchesPlayed == nil || *r.MatchesPlayed != 1 {
+		t.Fatalf("matches_played = %v, want 1", r.MatchesPlayed)
+	}
+}
+
+func TestMapEndLogsSiteAndMap(t *testing.T) {
+	s := open(t)
+	must(t, s.Ingest(Record{Site: "OpenStrike-01", Map: "de_nuke", MapEnd: true}))
+	var site, mapName string
+	if err := s.db.QueryRow(`SELECT site, map FROM match_log`).Scan(&site, &mapName); err != nil {
+		t.Fatal(err)
+	}
+	if site != "OpenStrike-01" || mapName != "de_nuke" {
+		t.Fatalf("match_log row = %q/%q, want OpenStrike-01/de_nuke", site, mapName)
+	}
+}
+
+func TestPlayerUpsertStillAccumulates(t *testing.T) {
+	s := open(t)
+	must(t, s.Ingest(Record{ID: "a", Site: "MLA", Nick: "lobo", Kills: 2, Deaths: 1, Match: 1}))
+	must(t, s.Ingest(Record{ID: "a", Site: "MLA", Nick: "lobo", Kills: 1, Deaths: 2, Match: 1}))
+	r, err := s.Ranking(15)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.PerSite["MLA"]) != 1 {
+		t.Fatalf("rows = %d, want 1 (upsert, not insert)", len(r.PerSite["MLA"]))
+	}
+	row := r.PerSite["MLA"][0]
+	// kills 3, deaths 3 -> 2*3-3 = 3 points; matches 2.
+	if row.Kills != 3 || row.Deaths != 3 || row.Matches != 2 || row.Points != 3 {
+		t.Fatalf("row = %+v, want kills3 deaths3 matches2 points3", row)
 	}
 }
 

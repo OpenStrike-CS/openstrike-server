@@ -79,9 +79,21 @@ public onDeath() {
     }
 }
 
-// Map end: emit everyone still on the server, then the slots reset with the
-// new map. plugin_end also fires on a clean shutdown.
+// Map end: one match marker, then everyone still on the server. The store
+// counts matches from these markers, not from the per-player rows (three
+// humans on one map are one match, not three). plugin_end also fires on a
+// clean shutdown, which still means the match that was being played ended.
 public plugin_end() {
+    new site[16], api[64], mapname[32]
+    get_pcvar_string(g_cvarSite, site, charsmax(site))
+    get_pcvar_string(g_cvarApi, api, charsmax(api))
+    get_mapname(mapname, charsmax(mapname))
+
+    new body[128]
+    formatex(body, charsmax(body),
+        "{^"map_end^":1,^"site^":^"%s^",^"map^":^"%s^"}", site, mapname)
+    postJSON(api, "/internal/stats", body)
+
     for (new id = 1; id <= MAXPLAYERS; id++) {
         flushPlayer(id)
     }

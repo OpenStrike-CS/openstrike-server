@@ -27,6 +27,13 @@ CREATE TABLE IF NOT EXISTS player_stats (
   points        INTEGER NOT NULL DEFAULT 0,
   updated_at    INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (openstrike_id, site)
+);
+
+CREATE TABLE IF NOT EXISTS match_log (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  site      TEXT NOT NULL,
+  map       TEXT NOT NULL DEFAULT '',
+  ended_at  INTEGER NOT NULL
 );`
 
 // Points is the scoring rule: 2 per kill, 1 per assist, -1 per death.
@@ -35,6 +42,11 @@ func Points(kills, assists, deaths int) int {
 }
 
 // Record is one per-map aggregate for one player, as the stats plugin emits.
+//
+// MapEnd marks the map-end marker: one record per finished map, carrying the
+// site and map name and no player. It is how "matches played" is counted;
+// the per-player rows below are a separate sum and three humans on one map
+// are one match, not three.
 type Record struct {
 	ID      string `json:"openstrike_id"`
 	Site    string `json:"site"`
@@ -43,6 +55,8 @@ type Record struct {
 	Assists int    `json:"assists"`
 	Deaths  int    `json:"deaths"`
 	Match   int    `json:"match"`
+	MapEnd  bool   `json:"map_end,omitempty"`
+	Map     string `json:"map"`
 }
 
 // Row is one leaderboard line in the shape the web consumes.
@@ -89,7 +103,13 @@ func (s *Store) Close() error { return s.db.Close() }
 // Ingest folds one match record into the per-(player,site) totals and
 // recomputes points. A record with no id or site is ignored: without a
 // stable key there is nothing to rank.
+//
+// A map-end marker is the other shape: it logs one finished match and does
+// not touch player_stats.
 func (s *Store) Ingest(r Record) error {
+	if r.MapEnd {
+		return s.recordMatch(r.Site, r.Map)
+	}
 	if r.ID == "" || r.Site == "" {
 		return nil
 	}
@@ -112,6 +132,16 @@ ON CONFLICT(openstrike_id, site) DO UPDATE SET
   updated_at = excluded.updated_at`,
 		r.ID, r.Site, r.Nick, r.Kills, r.Assists, r.Deaths, matches,
 		Points(r.Kills, r.Assists, r.Deaths), s.now())
+	return err
+}
+
+// recordMatch appends one finished map to match_log. That table is the only
+// source of matches_played: one row per map, independent of how many players
+// scored on it.
+func (s *Store) recordMatch(site, mapName string) error {
+	_, err := s.db.Exec(`
+INSERT INTO match_log (site, map, ended_at) VALUES (?, ?, ?)`,
+		site, mapName, s.now())
 	return err
 }
 
@@ -165,6 +195,14 @@ FROM player_stats`)
 	if err := rows.Err(); err != nil {
 		return out, err
 	}
+	// matches_played is the real count of finished maps, not a sum of the
+	// per-player match field. The store exists here, so the pointer is always
+	// set (0 before the first map ends); nil is only "no store at all".
+	var played int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM match_log`).Scan(&played); err != nil {
+		return out, err
+	}
+	out.MatchesPlayed = &played
 
 	for site, list := range perSite {
 		out.PerSite[site] = rank(list, n)
