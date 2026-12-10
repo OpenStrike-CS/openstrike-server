@@ -17,7 +17,9 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo_root="$(cd "$here/.." && pwd)"
 bundle="$(mktemp -t os-deploy-XXXX).tar.gz"
-trap 'rm -f "$bundle"' EXIT
+allowlist_meta="$(mktemp -t os-meta-XXXX).json"
+allowlist_conf="$(mktemp -t os-allow-XXXX).conf"
+trap 'rm -f "$bundle" "$allowlist_meta" "$allowlist_conf"' EXIT
 
 echo "deploy: bundling $repo_root"
 BUNDLE_OUT="$bundle" "$repo_root/infra/do/bundle.sh"
@@ -32,6 +34,25 @@ if [ -n "${WEB_DOMAIN:-}" ]; then
 fi
 
 echo "deploy: shipping to $DROPLET_HOST"
+# Ship a fresh GitHub Actions allowlist with the bundle: the runner pool
+# rotates through ranges GitHub republishes often, and a stale list reads
+# as CI unable to reach the droplet. IPv4 only: the droplet has no v6.
+if curl -fsS --max-time 30 -H "User-Agent: openstrike-deploy" \
+     https://api.github.com/meta -o "$allowlist_meta" \
+   && python3 - "$allowlist_meta" > "$allowlist_conf" <<'PY'
+import ipaddress, json, sys
+meta = json.load(open(sys.argv[1]))
+nets = [ipaddress.ip_network(c) for c in meta["actions"] if ":" not in c]
+print("create ghactions hash:net family inet hashsize 4096 maxelem 65536 -exist")
+for n in ipaddress.collapse_addresses(nets):
+    print(f"add ghactions {n} -exist")
+PY
+then
+  scp "${ssh_opts[@]}" "$allowlist_conf" "root@$DROPLET_HOST:/tmp/cs16-gh-allowlist.conf"
+else
+  echo "deploy: warning: could not refresh the GH allowlist; keeping the existing one" >&2
+fi
+
 scp "${ssh_opts[@]}" "$bundle" "root@$DROPLET_HOST:/tmp/cs16-bundle.tar.gz"
 
 ssh "${ssh_opts[@]}" "root@$DROPLET_HOST" bash -s <<REMOTE
@@ -47,6 +68,14 @@ cd /opt/cs16
 set -a
 . ./.env
 set +a
+# Refresh the GitHub Actions SSH allowlist shipped with this deploy; the
+# copy in /usr/local/sbin is what the gh-allowlist.service runs at boot.
+if test -f /tmp/cs16-gh-allowlist.conf; then
+  install -m 0644 /tmp/cs16-gh-allowlist.conf /etc/ipset-ghactions.conf
+  install -m 0755 /opt/cs16/scripts/gh-allowlist.sh /usr/local/sbin/gh-allowlist.sh
+  /usr/local/sbin/gh-allowlist.sh || echo "deploy: warning: allowlist refresh failed; keeping the current rules" >&2
+  rm -f /tmp/cs16-gh-allowlist.conf
+fi
 docker compose $compose_files $profiles pull || true
 docker compose $compose_files $profiles up -d --build
 docker compose $compose_files $profiles ps
