@@ -130,6 +130,18 @@ resource "digitalocean_firewall" "game" {
     source_addresses = [local.operator_cidr]
   }
 
+  # GitHub Actions deploys over SSH. The Actions runner pool publishes
+  # thousands of granular CIDRs, far past the 50-rule cloud firewall limit,
+  # so the edge stays open here and the droplet narrows it: an ipset of the
+  # aggregated ranges (gh-allowlist.service, /etc/ipset-ghactions.conf)
+  # accepts port 22 before ufw's default drop. The operator rule above still
+  # holds. Refresh the ipset when CI fails to reach the droplet.
+  inbound_rule {
+    protocol         = "tcp"
+    port_range       = "22"
+    source_addresses = ["0.0.0.0/0"]
+  }
+
   inbound_rule {
     protocol         = "udp"
     port_range       = tostring(var.game_port)
