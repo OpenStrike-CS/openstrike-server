@@ -195,6 +195,10 @@ FROM player_stats`)
 	if err := rows.Err(); err != nil {
 		return out, err
 	}
+	// Release the read cursor before the count: the store should not depend
+	// on the pool handing out a second connection for a nested query.
+	_ = rows.Close()
+
 	// matches_played is the real count of finished maps, not a sum of the
 	// per-player match field. The store exists here, so the pointer is always
 	// set (0 before the first map ends); nil is only "no store at all".

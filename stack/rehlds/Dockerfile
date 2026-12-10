@@ -228,6 +228,10 @@ COPY stack/rehlds/healthcheck.py          /opt/cs16/healthcheck.py
 # plugins.ini and modules.ini are copied after the extraction. The cstrike
 # tarball's own versions (the stock admin/menu/mapvote list, sockets
 # commented out) are never what the server reads.
+#
+# The compiler exits 0 even when it reports errors (and on a broken source it
+# has been known to abort instead of printing them), so the error file from
+# -e is the real gate: non-empty means the build stops.
 ADD https://www.amxmodx.org/release/amxmodx-1.8.2-base-linux.tar.gz    /tmp/amxx-base.tar.gz
 ADD https://www.amxmodx.org/release/amxmodx-1.8.2-cstrike-linux.tar.gz /tmp/amxx-cstrike.tar.gz
 COPY amxx-src/openstrike_identity.sma amxx-src/openstrike_ban.sma amxx-src/openstrike_stats.sma /tmp/amxx-src/
@@ -238,10 +242,15 @@ RUN set -eu; \
     rm -f /tmp/amxx-base.tar.gz /tmp/amxx-cstrike.tar.gz; \
     cd /opt/hlds/cstrike/addons/amxmodx/scripting; \
     for p in identity ban stats; do \
-        ./amxxpc -iinclude -o../plugins/openstrike_$p.amxx /tmp/amxx-src/openstrike_$p.sma; \
+        ./amxxpc -iinclude -e/tmp/amxxpc-$p.err \
+            -o../plugins/openstrike_$p.amxx /tmp/amxx-src/openstrike_$p.sma; \
+        if grep -qE '(^|:) (fatal )?error ' /tmp/amxxpc-$p.err 2>/dev/null; then \
+            cat /tmp/amxxpc-$p.err >&2; exit 1; \
+        fi; \
         test -s ../plugins/openstrike_$p.amxx \
             || { echo "amxxpc produced no openstrike_$p.amxx" >&2; exit 1; }; \
     done; \
+    rm -f /tmp/amxxpc-*.err; \
     rm -rf /tmp/amxx-src
 COPY stack/configs/amxx-plugins.ini        /opt/hlds/cstrike/addons/amxmodx/configs/plugins.ini
 COPY stack/configs/amxx-modules.ini        /opt/hlds/cstrike/addons/amxmodx/configs/modules.ini

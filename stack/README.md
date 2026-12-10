@@ -16,7 +16,9 @@ cs_server/stack/
 │   ├── server.cfg            privacy baseline, commented per line
 │   ├── mapcycle.txt          classic cycle (default)
 │   ├── mapcycles/            competitive.txt, mix.txt (fleet)
-│   ├── metamod-plugins.ini   loads YaPB and nothing else
+│   ├── metamod-plugins.ini   loads YaPB and AMX Mod X, nothing else
+│   ├── amxx-plugins.ini      the three OpenStrike plugins, baked
+│   ├── amxx-modules.ini      sockets only (the stats delivery channel)
 │   └── motd.txt              neutral fallback
 ├── rehlds/
 │   ├── Dockerfile            multi-stage, pinned sources by SHA
@@ -24,7 +26,12 @@ cs_server/stack/
 │   ├── healthcheck.py        A2S_INFO liveness
 │   └── apt-install.sh        apt wrapper with signature fallback (see below)
 └── xashds/Dockerfile         optional alternative engine, [TODO] unbuilt
+
+amxx-src/                     the three plugins, compiled at image build time
 ```
+
+The image build context is the repo root, not `stack/`: the Dockerfile needs
+both the stack files and `amxx-src/`.
 
 ## Build status: blocked on this machine (2026-12-07)
 
@@ -49,8 +56,8 @@ compiler.
 Exact session transcript (trimmed):
 
 ```
-$ docker build --platform linux/386 -f cs_server/stack/rehlds/Dockerfile \
-    -t openstrike-cs16:local cs_server/stack
+$ docker build --platform linux/386 -f stack/rehlds/Dockerfile \
+    -t openstrike-cs16:local .
 Step 1/37 : ARG BASE_IMAGE=debian:bookworm-slim
 Step 2/37 : FROM ${BASE_IMAGE} AS builder
  ---> e67eeead736f
@@ -70,9 +77,9 @@ synthetic A2S server (see `docs/learnings/015-local-stack.md`).
 To build once the disk and buildx problems are gone:
 
 ```bash
-# option A: buildx installed
-docker build --platform linux/386 -f cs_server/stack/rehlds/Dockerfile \
-  -t openstrike-cs16:local cs_server/stack
+# option A: buildx installed (context: repo root)
+docker build --platform linux/386 -f stack/rehlds/Dockerfile \
+  -t openstrike-cs16:local .
 
 # option B: compose (passes the service platform through)
 docker compose -f cs_server/stack/docker-compose.yml build
@@ -206,8 +213,8 @@ machine:
 ```bash
 scripts/fetch-hlds-local.sh --force       # -> cs_server/stack/hlds/ (gitignored)
 docker buildx build --platform linux/386 \
-  --build-arg HLDS_SOURCE=local -f cs_server/stack/rehlds/Dockerfile \
-  -t openstrike-cs16:local cs_server/stack
+  --build-arg HLDS_SOURCE=local -f stack/rehlds/Dockerfile \
+  -t openstrike-cs16:local .
 ```
 
 The local tree carries Valve assets and is local-only; it is not
@@ -222,8 +229,11 @@ channel.
   this host; it does not replace the licensed path.
 - `A2S_PLAYER` still leaks live nicks: MS1 filter not implemented. `e2e.sh`
   reports it as a loud SKIP.
-- AMXX is not installed in this image; another change owns
-  `cs_server/amxx-src/`. The tmpfs mounts and the audit rows anticipate it.
+- AMXX 1.8.2 is installed and the three `amxx-src/` plugins are compiled at
+  image build time; whether they load at boot is post-deploy evidence
+  (`addons/amxmodx/logs/`), not verified here. `addons/amxmodx/data` is a
+  tmpfs mount, so the stock `data/lang` files from the tarball are hidden at
+  runtime; the plugins do not use them, but AMXX logs a lang warning.
 - `motdfile` and `mapcyclefile` resolution through `cfg/` is `[INFERRED]`
   from ReHLDS' `FS_OpenPathID` search paths and needs one live boot to
   confirm.

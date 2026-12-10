@@ -1,0 +1,7 @@
+# The game-server image builds from the repo root, not from stack/ (see
+# stack/rehlds/Dockerfile): it needs stack/ for the configs and pins, and
+# amxx-src/ for the plugins it compiles. Everything else is dead weight in
+# the build context, including .git, the Terraform state, and the web tree.
+*
+!stack
+!amxx-src

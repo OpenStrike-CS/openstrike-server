@@ -45,10 +45,17 @@
 #define NICK_BUF    32
 #define SUFFIX_ROOM 4   // room for "-NN": trims the base before appending
 
-new g_token[MAX_PLAYERS + 1][TOKEN_LEN + 1]
-new g_nick[MAX_PLAYERS + 1][NICK_BUF]
-new bool:g_tracked[MAX_PLAYERS + 1]
-new bool:g_quiet[MAX_PLAYERS + 1]
+/* Compile-time array bound. AMXX 1.8.2 does not define MAX_PLAYERS, and an
+ * unresolved constant here makes "MAX_PLAYERS + 1" a bogus size that crashes
+ * the compiler with std::bad_alloc instead of erroring. The loops that walk
+ * these arrays still use get_maxplayers(), so a server with fewer slots never
+ * touches the tail. */
+#define MAXPLAYERS  32
+
+new g_token[MAXPLAYERS + 1][TOKEN_LEN + 1]
+new g_nick[MAXPLAYERS + 1][NICK_BUF]
+new bool:g_tracked[MAXPLAYERS + 1]
+new bool:g_quiet[MAXPLAYERS + 1]
 
 public plugin_init()
 {
@@ -94,10 +101,10 @@ stock bool:os_nick_ok(const nick[])
     {
         new c = (nick[i] & 0xFF)
         if (c < 32 || c == 127) return false
-        if (c == '"' || c == '\\') return false
+        if (c == '"' || c == '\') return false
     }
-    if (nick[0] == ' ' || nick[0] == '\t') return false
-    if (nick[len - 1] == ' ' || nick[len - 1] == '\t') return false
+    if (nick[0] == ' ' || nick[0] == '^t') return false
+    if (nick[len - 1] == ' ' || nick[len - 1] == '^t') return false
     return true
 }
 
@@ -111,15 +118,15 @@ stock os_sanitize_nick(const src[], dst[], size)
     {
         c = (src[i] & 0xFF)
         if (c < 32 || c == 127) continue
-        if (c == '"' || c == '\\') continue
+        if (c == '"' || c == '\') continue
         dst[n++] = c
     }
     dst[n] = EOS
 
     new start = 0
-    while (start < n && (dst[start] == ' ' || dst[start] == '\t')) start++
+    while (start < n && (dst[start] == ' ' || dst[start] == '^t')) start++
     new end = n
-    while (end > start && (dst[end - 1] == ' ' || dst[end - 1] == '\t')) end--
+    while (end > start && (dst[end - 1] == ' ' || dst[end - 1] == '^t')) end--
     if (start > 0 || end < n)
     {
         new k = 0

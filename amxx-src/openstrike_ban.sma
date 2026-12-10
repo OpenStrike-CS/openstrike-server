@@ -42,11 +42,11 @@
 #include <amxmodx>
 #include <amxmisc>
 
-/* The stack pins AMXX 1.8.2. That include set has no MAX_PLAYERS and no
- * isnum (both land in 1.8.3), and cmd_access needs amxmisc. Keep the source
- * on the 1.8.2 pin rather than raising the runtime version: 32 is the HLDS
- * slot count here, and the digit check below is what isnum does for '#N'. */
-#define MAX_PLAYERS 32
+/* Compile-time array bound. AMXX 1.8.2 does not define MAX_PLAYERS, and the
+ * 1.8.2 compiler crashes with std::bad_alloc instead of reporting the
+ * unresolved constant. 32 is the HLDS slot count here; the loops still use
+ * get_maxplayers(), so a smaller server never touches the tail. */
+#define MAXPLAYERS  32
 
 #define PLUGIN_NAME    "OpenStrike ban"
 #define PLUGIN_VERSION "1.0.0"
@@ -111,10 +111,10 @@ new g_ban_expire[MAX_BANS]
 new bool:g_ban_used[MAX_BANS]
 
 /* ---- per-session mirror (cleared at disconnect) ------------------------- */
-new g_tok[MAX_PLAYERS + 1][TOKEN_LEN + 1]
-new g_ip[MAX_PLAYERS + 1][IP_LEN]
-new g_fp[MAX_PLAYERS + 1]
-new bool:g_kick[MAX_PLAYERS + 1]
+new g_tok[MAXPLAYERS + 1][TOKEN_LEN + 1]
+new g_ip[MAXPLAYERS + 1][IP_LEN]
+new g_fp[MAXPLAYERS + 1]
+new bool:g_kick[MAXPLAYERS + 1]
 
 public plugin_init()
 {
