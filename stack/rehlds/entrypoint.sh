@@ -27,7 +27,12 @@ YAPB_DATA="$CS16_HLDIR/cstrike/addons/yapb/data"
 : "${CS16_MAPCYCLE:=classic}"
 : "${CS16_MAXPLAYERS:=16}"
 : "${CS16_BOT_QUOTA:=0}"
-: "${CS16_LAN:=0}"
+# sv_lan 0 makes ReHLDS demand a Steam ticket and reject the wasm browser
+# client with "STEAM validation rejected", so the product's own client can
+# never join. The game port binds 127.0.0.1 on the host and only the relay
+# reaches it, so LAN mode adds no exposure. An operator can still set
+# CS16_LAN=0 explicitly.
+: "${CS16_LAN:=1}"
 : "${CS16_DOWNLOADURL:=}"
 : "${CS16_RCON_PASSWORD:=}"
 : "${CS16_PORT:=27015}"
@@ -186,17 +191,19 @@ fi
 # motdfile at it; the image also carries a neutral cstrike/motd.txt fallback.
 printf '%s\n' "$CS16_MOTD" > "$CFG_DIR/motd.txt"
 
-# ---- generated boot config ------------------------------------------------
-# server.cfg is the privacy baseline (baked, read-only). The env block is
-# appended so the last value wins for anything both files touch.
-BOOT="$CFG_DIR/cs16_boot.cfg"
-cp -f /opt/cs16/server.cfg "$BOOT"
+# ---- generated env config -------------------------------------------------
+# The content tree ships cstrike/server.cfg with hostname "Counter-Strike 1.6
+# Server", and ReHLDS executes it after the boot config, so its hostname and
+# sv_lan win and A2S keeps advertising the stock name. The game dir sits on a
+# read-only rootfs, so that baked file cannot be rewritten; point
+# servercfgfile (execd once at startup) and mapchangecfgfile (execd after
+# every map load) at this tmpfs copy instead, which carries the env values.
+ENV_CFG="$CFG_DIR/cs16_env.cfg"
+ENV_CFG_REL="cfg/cs16_env.cfg"
 {
-    echo ""
     echo "// ---- generated at boot by cs16-entrypoint; lives on tmpfs ----"
     echo "hostname \"$(clean "$CS16_HOSTNAME")\""
     echo "sv_lan $CS16_LAN"
-    echo "maxplayers $CS16_MAXPLAYERS"
     echo "mapcyclefile \"$MAPCYCLE_FILE\""
     echo "motdfile \"$MOTD_REL\""
     echo "mp_timelimit $CS16_TIMELIMIT"
@@ -226,6 +233,21 @@ cp -f /opt/cs16/server.cfg "$BOOT"
     # Bots never download graphs at runtime: the image carries them and the
     # stack has no runtime dependency on a third-party endpoint.
     echo "yb_graph_url \"\""
+} > "$ENV_CFG"
+
+# ---- generated boot config ------------------------------------------------
+# server.cfg is the privacy baseline (baked, read-only). The env block lives
+# in its own file so the per-map re-exec never repeats the baseline.
+# maxplayers stays here: the engine rejects it once the server is running.
+BOOT="$CFG_DIR/cs16_boot.cfg"
+cp -f /opt/cs16/server.cfg "$BOOT"
+{
+    echo ""
+    echo "// ---- generated at boot by cs16-entrypoint; lives on tmpfs ----"
+    echo "maxplayers $CS16_MAXPLAYERS"
+    echo "exec $ENV_CFG_REL"
+    echo "servercfgfile \"$ENV_CFG_REL\""
+    echo "mapchangecfgfile \"$ENV_CFG_REL\""
 } >> "$BOOT"
 
 echo "cs16-entrypoint: booting map=$CS16_STARTMAP cycle=$CS16_MAPCYCLE port=$CS16_PORT maxplayers=$CS16_MAXPLAYERS bots=$CS16_BOT_QUOTA"
