@@ -41,7 +41,7 @@ tar -xzf /tmp/cs16-bundle.tar.gz -C /opt/cs16 --strip-components=1
 rm -f /tmp/cs16-bundle.tar.gz
 test -f /opt/cs16/.env || { echo "FATAL: /opt/cs16/.env missing; provision with Terraform first"; exit 1; }
 cd /opt/cs16
-# Compose interpolates ${CS16_*} from the shell, never from files: without
+# Compose interpolates the CS16_* values from the shell, never from files: without
 # this the stack boots on the image defaults and sv_lan 0 rejects every
 # browser client. /opt/cs16/.env is written once by Terraform.
 set -a
