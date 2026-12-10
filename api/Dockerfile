@@ -22,7 +22,12 @@ COPY --from=build /out/openstrike-web /app/openstrike-web
 # Where the mounts land. Empty directories in the image: the content
 # comes from outside, and a deployment that forgets to mount gets an
 # empty page rather than a stale one baked in months ago.
-RUN mkdir -p /app/public /app/src /app/play && chown -R web:web /app
+#
+# /data is the ranking store's mount point. Creating it owned by web lets
+# a fresh stats_data volume inherit that ownership: the container runs
+# read-only as uid 10002, and a root-owned volume would fail the SQLite
+# open with SQLITE_CANTOPEN.
+RUN mkdir -p /app/public /app/src /app/play /data && chown -R web:web /app /data
 ENV OPENSTRIKE_STATIC_DIR=/app/public \
     OPENSTRIKE_SRC_DIR=/app/src \
     OPENSTRIKE_PLAY_DIR=/app/play \

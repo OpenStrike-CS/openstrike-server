@@ -41,4 +41,10 @@ jobs:
         env:
           DROPLET_HOST: ${{ secrets.DROPLET_HOST }}
           DEPLOY_SSH_KEY_FILE: /home/runner/.ssh/deploy
+          # The droplet runs the web+api container too, so the deploy has to
+          # manage the web profile. Without this the api image is never
+          # rebuilt and code changes to it (the ranking store, the relay)
+          # sit undeployed. The value only switches the profile on; the
+          # Caddy domain comes from the droplet's own openstrike.env.
+          WEB_DOMAIN: openstrikecs.com
         run: ./scripts/deploy-droplet.sh
